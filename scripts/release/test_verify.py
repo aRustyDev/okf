@@ -64,6 +64,20 @@ class VerifyRelease(unittest.TestCase):
         self.env["PR_HEAD_REF"] = "rc/v0.2.0"
         self.assertNotEqual(self.verify().returncode, 0)
 
+    def test_accepts_retry_only_when_stable_tag_matches(self):
+        gh = self.root / "bin" / "gh"
+        gh.write_text('''#!/bin/sh
+case "$2" in
+  */v0.1.0-rc.1) exit 1 ;;
+  */v0.1.0) printf 'false\\n' ;;
+  *) exit 1 ;;
+esac
+''')
+        self.assertNotEqual(self.verify().returncode, 0)
+        self.git("-c", "tag.gpgSign=false", "tag", "v0.1.0")
+        result = self.verify()
+        self.assertEqual(result.returncode, 0, result.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()

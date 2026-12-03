@@ -8,9 +8,18 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: okf-release
+  cancel-in-progress: false
+  queue: max
+
 jobs:
   verify:
-    if: github.event.pull_request.merged == true && startsWith(github.event.pull_request.head.ref, 'rc/')
+    if: >-
+      github.event.pull_request.merged == true &&
+      startsWith(github.event.pull_request.head.ref, 'rc/') &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.user.login == 'x-repo-auth[bot]'
     runs-on: ubuntu-24.04
     outputs:
       commit: ${{ steps.verify.outputs.commit }}
@@ -37,3 +46,117 @@ jobs:
     uses: ./.github/workflows/release-targets.yml
     with:
       commit: ${{ needs.verify.outputs.commit }}
+
+  promote:
+    needs: [verify, release-targets]
+    runs-on: ubuntu-24.04
+    outputs:
+      sha256: ${{ steps.promote.outputs.sha256 }}
+    steps:
+      - uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2
+        id: app
+        with:
+          app-id: ${{ vars.OKF_RELEASE_APP_ID }}
+          private-key: ${{ secrets.OKF_RELEASE_APP_PRIVATE_KEY }}
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ needs.verify.outputs.commit }}
+          fetch-depth: 0
+          token: ${{ steps.app.outputs.token }}
+      - id: promote
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          RELEASE_VERSION: ${{ needs.verify.outputs.version }}
+          RELEASE_CANDIDATE: ${{ needs.verify.outputs.candidate }}
+          RELEASE_COMMIT: ${{ needs.verify.outputs.commit }}
+        run: echo "sha256=$(bash scripts/release/promote.sh)" >> "$GITHUB_OUTPUT"
+
+  homebrew-pr:
+    needs: [verify, promote]
+    runs-on: macos-15
+    outputs:
+      current: ${{ steps.bootstrap.outputs.current }}
+    steps:
+      - uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2
+        id: app
+        with:
+          app-id: ${{ vars.OKF_RELEASE_APP_ID }}
+          private-key: ${{ secrets.OKF_RELEASE_APP_PRIVATE_KEY }}
+          owner: aRustyDev
+          repositories: |
+            okf
+            homebrew-tap
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ needs.verify.outputs.commit }}
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: aRustyDev/homebrew-tap
+          path: tap
+          fetch-depth: 0
+          token: ${{ steps.app.outputs.token }}
+      - id: bootstrap
+        working-directory: tap
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          GH_REPO: aRustyDev/homebrew-tap
+          RELEASE_VERSION: ${{ needs.verify.outputs.version }}
+          SOURCE_SHA256: ${{ needs.promote.outputs.sha256 }}
+        run: bash ../scripts/release/bootstrap-homebrew.sh
+      - uses: dawidd6/action-homebrew-bump-formula@1446dca236b0440c6f02723a3f14f13be2c04ab0 # v7
+        if: steps.bootstrap.outputs.existing == 'true' && steps.bootstrap.outputs.current != 'true' && steps.bootstrap.outputs.pending != 'true'
+        with:
+          token: ${{ steps.app.outputs.token }}
+          tap: aRustyDev/tap
+          formula: okf
+          tag: v${{ needs.verify.outputs.version }}
+          revision: ${{ needs.verify.outputs.commit }}
+          no_fork: true
+          user_name: x-repo-auth[bot]
+          user_email: 2608951+x-repo-auth[bot]@users.noreply.github.com
+
+  homebrew-checks:
+    needs: [verify, promote, homebrew-pr]
+    if: needs.homebrew-pr.outputs.current != 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    outputs:
+      number: ${{ steps.wait.outputs.number }}
+      head: ${{ steps.wait.outputs.head }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ needs.verify.outputs.commit }}
+          persist-credentials: false
+      - id: wait
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_VERSION: ${{ needs.verify.outputs.version }}
+          SOURCE_SHA256: ${{ needs.promote.outputs.sha256 }}
+        run: bash scripts/release/wait-homebrew.sh
+
+  homebrew-publish:
+    needs: [verify, promote, homebrew-pr, homebrew-checks]
+    if: needs.homebrew-pr.outputs.current != 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2
+        id: app
+        with:
+          app-id: ${{ vars.OKF_RELEASE_APP_ID }}
+          private-key: ${{ secrets.OKF_RELEASE_APP_PRIVATE_KEY }}
+          owner: aRustyDev
+          repositories: homebrew-tap
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ needs.verify.outputs.commit }}
+          persist-credentials: false
+      - env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          RELEASE_VERSION: ${{ needs.verify.outputs.version }}
+          SOURCE_SHA256: ${{ needs.promote.outputs.sha256 }}
+          TAP_PR_NUMBER: ${{ needs.homebrew-checks.outputs.number }}
+          TAP_PR_HEAD: ${{ needs.homebrew-checks.outputs.head }}
+        run: bash scripts/release/publish-homebrew.sh

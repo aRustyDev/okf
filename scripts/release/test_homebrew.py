@@ -1,0 +1,76 @@
+import json
+import os
+import pathlib
+import subprocess
+import tempfile
+import unittest
+
+
+SCRIPTS = pathlib.Path(__file__).resolve().parent
+
+
+class HomebrewHandoff(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = pathlib.Path(self.temp.name)
+        tools = self.root / "bin"
+        tools.mkdir()
+        gh = tools / "gh"
+        gh.write_text('''#!/usr/bin/env python3
+import json, os, sys
+args = sys.argv[1:]
+state = os.environ["TEST_SCENARIO"]
+head = "b" * 40
+if args[:2] == ["pr", "list"]:
+    print(json.dumps([{"number": 12, "title": "okf 1.2.3", "author": {"login": "app/x-repo-auth"}, "headRepositoryOwner": {"login": "aRustyDev"}, "files": [{"path": "Formula/o/okf.rb"}]}]))
+elif args[:2] == ["pr", "view"]:
+    print("c" * 40 if state == "changed" else head)
+elif args[:2] == ["pr", "checks"]:
+    if "--json" in args:
+        checks = ["test-bot-macos (macos-15-intel)", "test-bot-macos (macos-26)", "test-bot-linux"]
+        print(json.dumps([{"name": n, "bucket": "fail" if state == "failed" and n == checks[-1] else "pass"} for n in checks]))
+elif args[0] == "api":
+    print("https://github.com/aRustyDev/okf/releases/download/v1.2.3/okf-1.2.3.tar.gz")
+    print("a" * 64)
+elif args[:2] == ["pr", "edit"]:
+    open(os.environ["TEST_ROOT"] + "/labeled", "w").close()
+else:
+    sys.exit(1)
+''')
+        gh.chmod(0o755)
+        self.env = {**os.environ, "PATH": f"{tools}:{os.environ['PATH']}",
+                    "TEST_ROOT": str(self.root), "TEST_SCENARIO": "ok",
+                    "RELEASE_VERSION": "1.2.3", "SOURCE_SHA256": "a" * 64,
+                    "GITHUB_OUTPUT": str(self.root / "output")}
+
+    def run_script(self, name):
+        return subprocess.run(["bash", str(SCRIPTS / name)], cwd=self.root,
+                              env=self.env, text=True, capture_output=True)
+
+    def test_checked_pr_is_published(self):
+        result = self.run_script("wait-homebrew.sh")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        output = (self.root / "output").read_text()
+        self.assertIn("number=12", output)
+        self.assertIn(f"head={'b' * 40}", output)
+        self.env.update(TAP_PR_NUMBER="12", TAP_PR_HEAD="b" * 40)
+        result = self.run_script("publish-homebrew.sh")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue((self.root / "labeled").exists())
+
+    def test_failed_tap_check_is_not_accepted(self):
+        self.env["TEST_SCENARIO"] = "failed"
+        result = self.run_script("wait-homebrew.sh")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("did not all pass", result.stderr)
+
+    def test_changed_pr_is_not_labeled(self):
+        self.env.update(TEST_SCENARIO="changed", TAP_PR_NUMBER="12", TAP_PR_HEAD="b" * 40)
+        result = self.run_script("publish-homebrew.sh")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertFalse((self.root / "labeled").exists())
+
+
+if __name__ == "__main__":
+    unittest.main()

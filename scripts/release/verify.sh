@@ -34,8 +34,14 @@ if [[ -z "$candidate" ]]; then
   echo 'No candidate tag points to the PR head' >&2
   exit 1
 fi
-if [[ "$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$candidate" --jq .prerelease)" != true ]]; then
-  echo 'The candidate is not a prerelease' >&2
-  exit 1
+if [[ "$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$candidate" --jq .prerelease 2>/dev/null || true)" != true ]]; then
+  # A retry after promotion can proceed only when the stable tag and release
+  # already identify this exact merged commit.
+  stable="v$version"
+  if [[ "$(git rev-parse "refs/tags/$stable^{}" 2>/dev/null || true)" != "$MERGE_SHA" ]] || \
+     [[ "$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$stable" --jq .prerelease 2>/dev/null || true)" != false ]]; then
+    echo 'No matching candidate or stable release exists' >&2
+    exit 1
+  fi
 fi
 printf 'version=%s\ncandidate=%s\ncommit=%s\n' "$version" "$candidate" "$MERGE_SHA" >> "$GITHUB_OUTPUT"

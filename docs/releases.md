@@ -1,0 +1,38 @@
+# Release operations
+
+The repository uses SHA-1 Git objects. A merged PR whose head branch starts
+with `feat/`, `fix/`, `hotfix/`, or `security/` queues the release preparation
+workflow. It uses release-plz and git-cliff to update the workspace version and
+changelog, pushes `rc/vX.Y.Z`, opens its PR, and creates a prerelease tagged
+`vX.Y.Z-rc.N`. Later changes can update the candidate without force-pushing.
+The workflow may also be dispatched manually from the Actions tab.
+
+The candidate PR must be created by the configured release GitHub App. After
+it is merged, the release workflow checks the candidate and merged trees,
+builds and tests every supported native target, creates the protected stable
+tag, and promotes the prerelease. It uploads a deterministic source archive
+for Homebrew, then opens or updates the formula PR in
+`aRustyDev/homebrew-tap`. The tap's existing test-bot jobs must pass before
+the release workflow adds its `pr-pull` label; the tap's existing publication
+workflow merges the formula and bottles.
+
+The repository variables and secrets `OKF_RELEASE_APP_ID` and
+`OKF_RELEASE_APP_PRIVATE_KEY` must identify an installed GitHub App with
+contents and pull-request write access to both repositories. Repository
+rulesets protect `main`, `rc/*`, and `v*`; the app is allowed to create and
+update candidate branches and create tags, but stable tags cannot be changed
+or deleted. The tap must retain the `pr-pull` label and its test and publish
+workflows.
+
+If a job fails, inspect its Actions log and rerun the failed workflow after
+correcting the cause. Preparation, tag creation, source archive upload, and
+promotion check existing state before repeating their changes. The Homebrew
+handoff verifies the release checksum and PR head and refuses to publish if
+the PR changes after its checks pass. If a tap PR already has the `pr-pull`
+label after its publication workflow failed, rerun that failed tap workflow;
+adding an existing label does not emit a new label event. Verify the tap formula
+and bottles before considering the release complete.
+
+Do not rewrite or replace stable release tags or upload a different asset under
+an existing release filename. Those conflicts stop automation and require
+investigation.

@@ -70,7 +70,7 @@ fi
 
 # Supersede only other candidates opened by this app in the same repository.
 gh pr list --base main --state open --json number,headRefName,headRepositoryOwner,author > "$saved/open-prs.json"
-python3 -c 'import json,os,sys; branch=sys.argv[1]; owner=os.environ["GITHUB_REPOSITORY"].split("/",1)[0].lower(); [print(p["number"]) for p in json.load(sys.stdin) if p["headRefName"].startswith("rc/") and p["headRefName"] != branch and p["author"]["login"] == "x-repo-auth[bot]" and p["headRepositoryOwner"]["login"].lower() == owner]' "$branch" < "$saved/open-prs.json" > "$saved/old-prs"
+python3 -c 'import json,os,sys; branch=sys.argv[1]; owner=os.environ["GITHUB_REPOSITORY"].split("/",1)[0].lower(); [print(p["number"]) for p in json.load(sys.stdin) if p["headRefName"].startswith("rc/") and p["headRefName"] != branch and p["author"]["login"] == "app/x-repo-auth" and p["headRepositoryOwner"]["login"].lower() == owner]' "$branch" < "$saved/open-prs.json" > "$saved/old-prs"
 while IFS= read -r old_pr; do
   [[ "$old_pr" =~ ^[1-9][0-9]*$ ]] || exit 1
   gh pr close "$old_pr"
