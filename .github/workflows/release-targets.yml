@@ -15,7 +15,7 @@ jobs:
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - name: Install minimum Rust
         run: rustup toolchain install 1.94.0 --profile minimal --no-self-update
       - name: Configure OpenSSL on macOS
@@ -43,7 +43,7 @@ jobs:
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - name: Build Debian 12 toolchain image
         run: docker build -f scripts/release/Dockerfile.bookworm -t okf-bookworm-check .
       - name: Build release binary
