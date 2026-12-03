@@ -49,6 +49,6 @@ jobs:
           cargo run --locked -p rust-okf -- model install --download --destination "$RUNNER_TEMP/okf-model"
           echo "OKF_TEST_EXTENSIONS=$RUNNER_TEMP/okf-extensions" >> "$GITHUB_ENV"
           echo "OKF_TEST_MODEL_DIR=$RUNNER_TEMP/okf-model" >> "$GITHUB_ENV"
-      - run: cargo nextest run --workspace --all-targets --locked
+      - run: cargo nextest run --workspace --all-targets --locked --test-threads=1
       - run: cargo test --workspace --doc --locked
       - run: python3 -m unittest discover -s plugin/tests -v
