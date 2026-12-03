@@ -53,12 +53,25 @@ if ! gh pr view "$branch" --json state --jq '.state == "OPEN"' 2>/dev/null | gre
   gh pr create --base main --head "$branch" --title "Release v$version" --body "Release candidate for v$version."
 fi
 number=1
+release_exists=false
 while git rev-parse --verify "refs/tags/v$version-rc.$number" >/dev/null 2>&1; do
   tagged=$(git rev-parse "refs/tags/v$version-rc.$number^{}")
   if [[ "$tagged" == "$candidate" ]]; then
-    if gh release view "v$version-rc.$number" >/dev/null 2>&1; then exit 0; fi
+    if gh release view "v$version-rc.$number" >/dev/null 2>&1; then
+      release_exists=true
+    fi
     break
   fi
   number=$((number + 1))
 done
-gh release create "v$version-rc.$number" --target "$candidate" --prerelease --title "v$version-rc.$number" --notes-file "$saved/CHANGELOG.md"
+if [[ "$release_exists" == false ]]; then
+  gh release create "v$version-rc.$number" --target "$candidate" --prerelease --title "v$version-rc.$number" --notes-file "$saved/CHANGELOG.md"
+fi
+
+# Supersede only other candidates opened by this app in the same repository.
+gh pr list --base main --state open --json number,headRefName,headRepositoryOwner,author > "$saved/open-prs.json"
+python3 -c 'import json,os,sys; branch=sys.argv[1]; owner=os.environ["GITHUB_REPOSITORY"].split("/",1)[0].lower(); [print(p["number"]) for p in json.load(sys.stdin) if p["headRefName"].startswith("rc/") and p["headRefName"] != branch and p["author"]["login"] == "x-repo-auth[bot]" and p["headRepositoryOwner"]["login"].lower() == owner]' "$branch" < "$saved/open-prs.json" > "$saved/old-prs"
+while IFS= read -r old_pr; do
+  [[ "$old_pr" =~ ^[1-9][0-9]*$ ]] || exit 1
+  gh pr close "$old_pr"
+done < "$saved/old-prs"
