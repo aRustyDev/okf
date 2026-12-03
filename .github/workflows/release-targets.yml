@@ -2,6 +2,11 @@ name: Release target verification
 
 on:
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      commit:
+        required: true
+        type: string
 
 permissions:
   contents: read
@@ -16,6 +21,8 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ inputs.commit || github.sha }}
       - name: Install minimum Rust
         run: rustup toolchain install 1.94.0 --profile minimal --no-self-update
       - name: Configure OpenSSL on macOS
@@ -44,6 +51,8 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ inputs.commit || github.sha }}
       - name: Build Debian 12 toolchain image
         run: docker build -f scripts/release/Dockerfile.bookworm -t okf-bookworm-check .
       - name: Build release binary

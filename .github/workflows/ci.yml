@@ -52,3 +52,4 @@ jobs:
       - run: cargo nextest run --workspace --all-targets --locked --test-threads=1
       - run: cargo test --workspace --doc --locked
       - run: python3 -m unittest discover -s plugin/tests -v
+      - run: python3 -m unittest discover -s scripts/release -p 'test_*.py' -v
