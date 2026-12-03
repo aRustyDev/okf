@@ -1,0 +1,23 @@
+[package]
+name = "okf-engine"
+version = "0.1.0"
+edition = "2024"
+rust-version.workspace = true
+license = "MIT"
+
+[dependencies]
+okf-format = { path = "../okf-format" }
+uuid = { version = "1", features = ["serde"] }
+sha2 = "0.10"
+time = { version = "0.3", features = ["parsing", "formatting", "macros"] }
+figment = { version = "0.10.19", features = ["toml"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+toml = "0.9"
+
+[target.'cfg(unix)'.dependencies]
+rustix = { version = "1.1.6", features = ["fs"] }
+
+[dev-dependencies]
+tempfile = "3"

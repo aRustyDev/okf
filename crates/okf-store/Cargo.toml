@@ -1,0 +1,11 @@
+[package]
+name = "okf-store"
+version = "0.1.0"
+edition = "2024"
+rust-version.workspace = true
+license = "MIT"
+
+[dependencies]
+lbug = "=0.23.1"
+tempfile = "3"
+sha2 = "0.10"
