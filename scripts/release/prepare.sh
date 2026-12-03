@@ -1,0 +1,64 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# This script runs in a disposable checkout with a release-app credential.
+git fetch origin main --tags
+git switch --detach origin/main
+saved=$(mktemp -d)
+git worktree add --quiet --detach "$saved/source" origin/main
+cleanup() {
+  git worktree remove --force "$saved/source"
+  rm -rf "$saved"
+}
+trap cleanup EXIT
+(cd "$saved/source" && release-plz update --no-changelog)
+version=$(python3 -c 'import sys,tomllib; print(tomllib.load(open(sys.argv[1], "rb"))["workspace"]["package"]["version"])' "$saved/source/Cargo.toml")
+if [[ ! "$version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+  echo "Invalid release version: $version" >&2
+  exit 1
+fi
+if git rev-parse --verify "refs/tags/v$version" >/dev/null 2>&1; then
+  echo "Stable tag v$version already exists" >&2
+  exit 1
+fi
+
+branch="rc/v$version"
+for file in Cargo.toml Cargo.lock crates/*/Cargo.toml; do
+  mkdir -p "$saved/$(dirname "$file")"
+  cp "$saved/source/$file" "$saved/$file"
+done
+(cd "$saved/source" && git-cliff --config cliff.toml --tag "v$version" --output "$saved/CHANGELOG.md")
+
+# Fetching the existing branch permits retry without force-pushing or losing
+# changes. Merge main into the candidate so that the resulting tree is tested.
+if git ls-remote --exit-code --heads origin "$branch" >/dev/null; then
+  git fetch origin "+refs/heads/$branch:refs/remotes/origin/$branch"
+  git switch --detach "refs/remotes/origin/$branch"
+  git -c user.name='x-repo-auth[bot]' -c user.email='2608951+x-repo-auth[bot]@users.noreply.github.com' merge --no-edit origin/main
+else
+  git switch --detach origin/main
+fi
+for file in Cargo.toml Cargo.lock crates/*/Cargo.toml; do
+  cp "$saved/$file" "$file"
+done
+cp "$saved/CHANGELOG.md" CHANGELOG.md
+git add Cargo.toml Cargo.lock crates/*/Cargo.toml CHANGELOG.md
+if ! git diff --cached --quiet; then
+  git -c user.name='x-repo-auth[bot]' -c user.email='2608951+x-repo-auth[bot]@users.noreply.github.com' commit -m "chore: prepare v$version"
+fi
+candidate=$(git rev-parse HEAD)
+git push origin "HEAD:refs/heads/$branch"
+
+if ! gh pr view "$branch" --json state --jq '.state == "OPEN"' 2>/dev/null | grep -qx true; then
+  gh pr create --base main --head "$branch" --title "Release v$version" --body "Release candidate for v$version."
+fi
+number=1
+while git rev-parse --verify "refs/tags/v$version-rc.$number" >/dev/null 2>&1; do
+  tagged=$(git rev-parse "refs/tags/v$version-rc.$number^{}")
+  if [[ "$tagged" == "$candidate" ]]; then
+    if gh release view "v$version-rc.$number" >/dev/null 2>&1; then exit 0; fi
+    break
+  fi
+  number=$((number + 1))
+done
+gh release create "v$version-rc.$number" --target "$candidate" --prerelease --title "v$version-rc.$number" --notes-file "$saved/CHANGELOG.md"

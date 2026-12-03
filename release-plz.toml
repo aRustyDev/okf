@@ -1,0 +1,22 @@
+[workspace]
+git_only = true
+git_tag_name = "v{{ version }}"
+changelog_update = false
+dependencies_update = false
+semver_check = false
+
+[[package]]
+name = "okf-format"
+version_group = "okf"
+
+[[package]]
+name = "okf-engine"
+version_group = "okf"
+
+[[package]]
+name = "okf-store"
+version_group = "okf"
+
+[[package]]
+name = "rust-okf"
+version_group = "okf"
