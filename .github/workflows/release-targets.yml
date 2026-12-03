@@ -1,0 +1,70 @@
+name: Release target verification
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  native:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm, macos-15, macos-15-intel]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install minimum Rust
+        run: rustup toolchain install 1.94.0 --profile minimal --no-self-update
+      - name: Configure OpenSSL on macOS
+        if: runner.os == 'macOS'
+        run: echo "OPENSSL_DIR=$(brew --prefix openssl@3)" >> "$GITHUB_ENV"
+      - name: Install native dependencies on Linux
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libssl-dev cmake
+      - name: Build release binary
+        run: cargo +1.94.0 build --release --locked
+      - name: Install verified search assets
+        run: |
+          target/release/okf extensions install --download --destination "$RUNNER_TEMP/okf-extensions" --vector
+          target/release/okf model install --download --destination "$RUNNER_TEMP/okf-model"
+          echo "OKF_TEST_EXTENSIONS=$RUNNER_TEMP/okf-extensions" >> "$GITHUB_ENV"
+          echo "OKF_TEST_MODEL_DIR=$RUNNER_TEMP/okf-model" >> "$GITHUB_ENV"
+      - name: Run workspace tests with native search
+        run: cargo +1.94.0 test --workspace --locked -- --test-threads=1
+
+  debian-12:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build Debian 12 toolchain image
+        run: docker build -f scripts/release/Dockerfile.bookworm -t okf-bookworm-check .
+      - name: Build release binary
+        run: |
+          mkdir -p "$RUNNER_TEMP/okf-cargo" "$RUNNER_TEMP/okf-target"
+          docker run --rm -v "$PWD:/work:ro" -v "$RUNNER_TEMP/okf-cargo:/cargo" \
+            -v "$RUNNER_TEMP/okf-target:/target" -w /work \
+            -e CARGO_HOME=/cargo -e CARGO_TARGET_DIR=/target \
+            okf-bookworm-check cargo build --release --locked
+      - name: Verify native search extensions
+        run: |
+          docker run --rm -v "$RUNNER_TEMP/okf-target/release:/bin-okf:ro" \
+            -e HOME=/tmp -e XDG_CACHE_HOME=/tmp/cache okf-bookworm-check sh -ec '
+              mkdir /tmp/bundle
+              /bin-okf/okf init /tmp/bundle
+              printf "%s\n" "---" "type: Table" "title: Payment" "---" "Customer payment account" > /tmp/bundle/payment.md
+              /bin-okf/okf extensions install --download --destination /tmp/extensions --vector >/dev/null
+              /bin-okf/okf model install --download --destination /tmp/model >/dev/null
+              /bin-okf/okf index /tmp/bundle >/dev/null
+              /bin-okf/okf search /tmp/bundle --fts payment --extensions-dir /tmp/extensions > /tmp/fts.json
+              grep -q payment.md /tmp/fts.json
+              /bin-okf/okf search /tmp/bundle --semantic "customer payment" --extensions-dir /tmp/extensions --model-dir /tmp/model > /tmp/vector.json
+              grep -q payment.md /tmp/vector.json
+            '

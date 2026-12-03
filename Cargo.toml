@@ -1,0 +1,14 @@
+[workspace]
+members = ["crates/okf-format", "crates/okf-engine", "crates/okf-store", "crates/rust-okf"]
+resolver = "2"
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.94"
+license = "MIT"
+repository = "https://github.com/aRustyDev/okf"
+
+[patch.crates-io]
+gemm-common = { path = "vendor/gemm-common" }
+gemm-f16 = { path = "vendor/gemm-f16" }

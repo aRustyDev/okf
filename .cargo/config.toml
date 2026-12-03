@@ -1,0 +1,8 @@
+[env]
+LBUG_VERSION = { value = "0.23.1", force = true }
+
+[target.'cfg(target_os = "macos")']
+rustflags = ["-C", "link-arg=-Wl,-export_dynamic"]
+
+[target.'cfg(target_os = "linux")']
+rustflags = ["-C", "link-arg=-Wl,--export-dynamic"]
