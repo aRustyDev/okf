@@ -47,14 +47,14 @@ class Okf < Formula
 
   def install
     ENV["LBUG_BUILD_FROM_SOURCE"] = "1"
-    ENV["OPENSSL_ROOT_DIR"] = Formula["openssl@3"].opt_prefix
+    ENV["OPENSSL_ROOT_DIR"] = formula_opt_prefix("openssl@3")
     system "cargo", "install", *std_cargo_args(path: "crates/rust-okf")
   end
 
   test do
     system bin/"okf", "version"
     system bin/"okf", "init", testpath/"bundle"
-    assert_predicate testpath/"bundle/index.md", :exist?
+    assert_path_exists testpath/"bundle/index.md"
   end
 end
 EOF

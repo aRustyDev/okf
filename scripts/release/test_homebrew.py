@@ -25,7 +25,12 @@ head = "b" * 40
 if args[:2] == ["pr", "list"]:
     print(json.dumps([{"number": 12, "title": "okf 1.2.3", "author": {"login": "app/x-repo-auth"}, "headRepositoryOwner": {"login": "aRustyDev"}, "files": [{"path": "Formula/o/okf.rb"}]}]))
 elif args[:2] == ["pr", "view"]:
-    print("c" * 40 if state == "changed" else head)
+    if "state" in args:
+        print("true")
+    elif "number" in args:
+        print("12")
+    else:
+        print("c" * 40 if state == "changed" else head)
 elif args[:2] == ["pr", "checks"]:
     if "--json" in args:
         checks = ["test-bot-macos (macos-15-intel)", "test-bot-macos (macos-26)", "test-bot-linux"]
@@ -70,6 +75,27 @@ else:
         result = self.run_script("publish-homebrew.sh")
         self.assertNotEqual(result.returncode, 0)
         self.assertFalse((self.root / "labeled").exists())
+
+    def test_bootstrap_creates_formula_and_retries_without_changes(self):
+        remote = self.root / "tap.git"
+        tap = self.root / "tap"
+        subprocess.run(["git", "init", "--quiet", "--bare", str(remote)], check=True)
+        subprocess.run(["git", "init", "--quiet", "-b", "main", str(tap)], check=True)
+        (tap / "README.md").write_text("Tap\n")
+        subprocess.run(["git", "add", "README.md"], cwd=tap, check=True)
+        subprocess.run(["git", "-c", "user.name=Test", "-c", "user.email=test@example.com",
+                        "-c", "commit.gpgsign=false", "commit", "--quiet", "-m", "init"], cwd=tap, check=True)
+        subprocess.run(["git", "remote", "add", "origin", str(remote)], cwd=tap, check=True)
+        subprocess.run(["git", "push", "--quiet", "origin", "main"], cwd=tap, check=True)
+        self.env["GIT_CONFIG_GLOBAL"] = os.devnull
+        for _ in range(2):
+            result = subprocess.run(["bash", str(SCRIPTS / "bootstrap-homebrew.sh")],
+                                    cwd=tap, env=self.env, text=True, capture_output=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+        formula = (tap / "Formula/o/okf.rb").read_text()
+        self.assertIn('formula_opt_prefix("openssl@3")', formula)
+        self.assertIn('assert_path_exists testpath/"bundle/index.md"', formula)
+        self.assertIn("a" * 64, formula)
 
 
 if __name__ == "__main__":
