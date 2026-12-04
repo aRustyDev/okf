@@ -14,6 +14,14 @@ if [[ -e "$formula" ]]; then
   echo 'existing=true' >> "$GITHUB_OUTPUT"
   if grep -Fq "/okf-$RELEASE_VERSION.tar.gz" "$formula" && grep -Fq "$SOURCE_SHA256" "$formula" && \
      grep -Fq "/okf-$RELEASE_VERSION-macos-x86_64.tar.gz" "$formula" && grep -Fq "$INTEL_SHA256" "$formula"; then
+    published=$(mktemp)
+    if ! gh api "repos/aRustyDev/homebrew-tap/releases/tags/okf-$RELEASE_VERSION" > "$published" || \
+       ! python3 "$(dirname "$0")/verify-homebrew-bottles.py" "$formula" "$published" "$RELEASE_VERSION"; then
+      rm -f "$published"
+      echo 'Existing formula is missing verified published bottles' >&2
+      exit 1
+    fi
+    rm -f "$published"
     echo 'current=true' >> "$GITHUB_OUTPUT"
     exit 0
   fi
