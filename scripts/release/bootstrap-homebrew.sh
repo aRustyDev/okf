@@ -12,6 +12,17 @@ existing=false
 if [[ -e "$formula" ]]; then
   existing=true
   echo 'existing=true' >> "$GITHUB_OUTPUT"
+  python3 - "$formula" "$RELEASE_VERSION" <<'PY'
+import pathlib, re, sys
+text = pathlib.Path(sys.argv[1]).read_text()
+if text.count('  # BEGIN OKF RELEASE\n') != 1 or text.count('  # END OKF RELEASE\n') != 1:
+    sys.exit('Existing OKF formula does not have unique release markers')
+versions = re.findall(r'/okf-([0-9]+\.[0-9]+\.[0-9]+)\.tar\.gz', text)
+if len(versions) != 1:
+    sys.exit('Cannot determine existing OKF formula version')
+if tuple(map(int, versions[0].split('.'))) > tuple(map(int, sys.argv[2].split('.'))):
+    sys.exit('Refusing to downgrade the OKF formula')
+PY
   if grep -Fq "/okf-$RELEASE_VERSION.tar.gz" "$formula" && grep -Fq "$SOURCE_SHA256" "$formula" && \
      grep -Fq "/okf-$RELEASE_VERSION-macos-x86_64.tar.gz" "$formula" && grep -Fq "$INTEL_SHA256" "$formula"; then
     published=$(mktemp)
@@ -42,6 +53,10 @@ class Okf < Formula
   url "https://github.com/aRustyDev/okf/releases/download/v$RELEASE_VERSION/okf-$RELEASE_VERSION.tar.gz"
   sha256 "$SOURCE_SHA256"
   license all_of: ["MIT", "Apache-2.0"]
+
+  livecheck do
+    skip "OKF releases update this formula through the release workflow"
+  end
 
   on_macos do
     on_intel do

@@ -4,9 +4,10 @@ set -euo pipefail
 [[ "$TAP_PR_NUMBER" =~ ^[1-9][0-9]*$ && "$TAP_PR_HEAD" =~ ^[0-9a-f]{40}$ && "$SOURCE_SHA256" =~ ^[0-9a-f]{64}$ && "$INTEL_SHA256" =~ ^[0-9a-f]{64}$ ]] || { echo 'Invalid tap PR details' >&2; exit 1; }
 [[ "$RELEASE_VERSION" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || { echo 'Invalid version' >&2; exit 1; }
 [[ "$(gh pr view "$TAP_PR_NUMBER" --repo aRustyDev/homebrew-tap --json headRefOid --jq .headRefOid)" == "$TAP_PR_HEAD" ]] || { echo 'Tap PR changed after verification' >&2; exit 1; }
-gh pr edit "$TAP_PR_NUMBER" --repo aRustyDev/homebrew-tap --add-label pr-pull
 temp=$(mktemp -d)
 trap 'rm -rf "$temp"' EXIT
+python3 -c 'import json,os; print(json.dumps({"event_type":"okf-bottles-ready","client_payload":{"number":int(os.environ["TAP_PR_NUMBER"]),"head":os.environ["TAP_PR_HEAD"],"version":os.environ["RELEASE_VERSION"]}}))' > "$temp/dispatch.json"
+gh api --method POST repos/aRustyDev/homebrew-tap/dispatches --input "$temp/dispatch.json"
 deadline=$((SECONDS + 3300))
 while (( SECONDS < deadline )); do
   if gh api -H 'Accept: application/vnd.github.raw+json' repos/aRustyDev/homebrew-tap/contents/Formula/o/okf.rb > "$temp/formula" 2>/dev/null && \

@@ -77,7 +77,8 @@ jobs:
           RELEASE_COMMIT: ${{ needs.verify.outputs.commit }}
           INTEL_PACKAGE: ${{ runner.temp }}/okf-intel-package/okf-${{ needs.verify.outputs.version }}-macos-x86_64.tar.gz
         run: |
-          echo "sha256=$(bash scripts/release/promote.sh)" >> "$GITHUB_OUTPUT"
+          sha256=$(bash scripts/release/promote.sh)
+          echo "sha256=$sha256" >> "$GITHUB_OUTPUT"
           echo "intel_sha256=$(sha256sum "$INTEL_PACKAGE" | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
 
   homebrew-pr:
@@ -85,6 +86,7 @@ jobs:
     runs-on: macos-15
     outputs:
       current: ${{ steps.bootstrap.outputs.current }}
+      number: ${{ steps.bootstrap.outputs.number }}
     steps:
       - uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2
         id: app
@@ -133,6 +135,7 @@ jobs:
           RELEASE_VERSION: ${{ needs.verify.outputs.version }}
           SOURCE_SHA256: ${{ needs.promote.outputs.sha256 }}
           INTEL_SHA256: ${{ needs.promote.outputs.intel_sha256 }}
+          TAP_PR_NUMBER: ${{ needs.homebrew-pr.outputs.number }}
         run: bash scripts/release/wait-homebrew.sh
 
   homebrew-publish:
@@ -160,3 +163,25 @@ jobs:
           TAP_PR_NUMBER: ${{ needs.homebrew-checks.outputs.number }}
           TAP_PR_HEAD: ${{ needs.homebrew-checks.outputs.head }}
         run: bash scripts/release/publish-homebrew.sh
+
+  homebrew-install:
+    needs: [verify, promote, homebrew-pr, homebrew-publish]
+    if: >-
+      always() && needs.promote.result == 'success' &&
+      (needs.homebrew-publish.result == 'success' || needs.homebrew-pr.outputs.current == 'true')
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-15-intel, macos-26, ubuntu-24.04]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ needs.verify.outputs.commit }}
+          persist-credentials: false
+      - uses: Homebrew/actions/setup-homebrew@b5774e604ae5b43db5b6eb59a831cb604f1ce660
+      - name: Verify installation and upgrade
+        env:
+          RELEASE_VERSION: ${{ needs.verify.outputs.version }}
+        run: bash scripts/release/test-homebrew-install.sh

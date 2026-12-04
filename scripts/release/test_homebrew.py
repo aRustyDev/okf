@@ -25,7 +25,9 @@ head = "b" * 40
 if args[:2] == ["pr", "list"]:
     print(json.dumps([{"number": 12, "title": "okf 1.2.3", "author": {"login": "app/x-repo-auth"}, "headRepositoryOwner": {"login": "aRustyDev"}, "files": [{"path": "Formula/o/okf.rb"}]}]))
 elif args[:2] == ["pr", "view"]:
-    if "state" in args:
+    if "state,author,headRepositoryOwner,files,baseRefName" in args:
+        print(json.dumps({"state":"OPEN", "author":{"login":"app/x-repo-auth"}, "baseRefName":"main", "headRepositoryOwner":{"login":"aRustyDev"}, "files":[{"path":"Formula/o/okf.rb"}]}))
+    elif "state" in args:
         print("true")
     elif "number" in args:
         print("12")
@@ -36,7 +38,12 @@ elif args[:2] == ["pr", "checks"]:
         checks = ["test-bot-macos (macos-15-intel)", "test-bot-macos (macos-26)", "test-bot-linux"]
         print(json.dumps([{"name": n, "bucket": "fail" if state == "failed" and n == checks[-1] else "pass", "link": "https://github.com/aRustyDev/homebrew-tap/actions/runs/42/job/1"} for n in checks]))
 elif args[0] == "api":
-    if "artifacts" in args[-1]:
+    if "repos/aRustyDev/homebrew-tap/dispatches" in args:
+        payload = json.load(open(args[args.index("--input") + 1]))
+        assert payload["event_type"] == "okf-bottles-ready"
+        assert payload["client_payload"] == {"number":12,"head":head,"version":"1.2.3"}
+        open(os.environ["TEST_ROOT"] + "/labeled", "w").close()
+    elif "artifacts" in args[-1]:
         names = ["bottles_macos-15-intel", "bottles_macos-26", "bottles_ubuntu-24.04"]
         print(json.dumps({"artifacts": [{"name": n, "expired": False, "size_in_bytes": 1} for n in names if state != "missing_artifact" or n != names[0]]}))
     elif "/releases/tags/" in args[-1]:
@@ -60,7 +67,7 @@ else:
         self.env = {**os.environ, "PATH": f"{tools}:{os.environ['PATH']}",
                     "TEST_ROOT": str(self.root), "TEST_SCENARIO": "ok",
                     "RELEASE_VERSION": "1.2.3", "SOURCE_SHA256": "a" * 64, "INTEL_SHA256": "d" * 64,
-                    "GITHUB_OUTPUT": str(self.root / "output")}
+                    "GITHUB_OUTPUT": str(self.root / "output"), "TAP_PR_NUMBER": "12"}
 
     def run_script(self, name):
         return subprocess.run(["bash", str(SCRIPTS / name)], cwd=self.root,

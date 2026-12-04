@@ -1,15 +1,16 @@
 #!/usr/bin/env bash
 set -euo pipefail
-: "${RELEASE_VERSION:?}" "${SOURCE_SHA256:?}" "${INTEL_SHA256:?}" "${GITHUB_OUTPUT:?}"
+: "${RELEASE_VERSION:?}" "${SOURCE_SHA256:?}" "${INTEL_SHA256:?}" "${GITHUB_OUTPUT:?}" "${TAP_PR_NUMBER:?}"
 if [[ ! "$RELEASE_VERSION" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || [[ ! "$SOURCE_SHA256" =~ ^[0-9a-f]{64}$ ]] || [[ ! "$INTEL_SHA256" =~ ^[0-9a-f]{64}$ ]]; then
   echo 'Invalid version or checksum' >&2
   exit 1
 fi
 temp=$(mktemp -d)
 trap 'rm -rf "$temp"' EXIT
-gh pr list --repo aRustyDev/homebrew-tap --state open --limit 100 --json number,title,author,headRepositoryOwner,files > "$temp/prs.json"
-number=$(python3 -c 'import json,sys; v=sys.argv[1]; found=[p["number"] for p in json.load(sys.stdin) if v in p["title"] and p["author"]["login"]=="app/x-repo-auth" and p["headRepositoryOwner"]["login"].lower()=="arustydev" and [f["path"] for f in p["files"]]==["Formula/o/okf.rb"]]; print(found[0] if len(found)==1 else "")' "$RELEASE_VERSION" < "$temp/prs.json")
+number=$TAP_PR_NUMBER
 [[ "$number" =~ ^[1-9][0-9]*$ ]] || { echo 'Expected exactly one app-owned OKF formula PR' >&2; exit 1; }
+gh pr view "$number" --repo aRustyDev/homebrew-tap --json state,author,headRepositoryOwner,files,baseRefName > "$temp/pr.json"
+python3 -c 'import json,sys; p=json.load(sys.stdin); assert p["state"]=="OPEN" and p["author"]["login"]=="app/x-repo-auth" and p["baseRefName"]=="main" and p["headRepositoryOwner"]["login"].lower()=="arustydev" and [f["path"] for f in p["files"]]==["Formula/o/okf.rb"]' < "$temp/pr.json"
 head=$(gh pr view "$number" --repo aRustyDev/homebrew-tap --json headRefOid --jq .headRefOid)
 [[ "$head" =~ ^[0-9a-f]{40}$ ]] || { echo 'Invalid tap PR head' >&2; exit 1; }
 gh api -H 'Accept: application/vnd.github.raw+json' "repos/aRustyDev/homebrew-tap/contents/Formula/o/okf.rb?ref=$head" > "$temp/formula"

@@ -86,3 +86,6 @@ while IFS= read -r old_pr; do
   [[ "$old_pr" =~ ^[1-9][0-9]*$ ]] || exit 1
   gh pr close "$old_pr"
 done < "$saved/old-prs"
+
+# The candidate tag must exist before auto-merge can start verification.
+gh pr merge "$branch" --auto --merge --match-head-commit "$candidate"
