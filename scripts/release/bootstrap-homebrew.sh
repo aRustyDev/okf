@@ -31,17 +31,18 @@ class Okf < Formula
   desc "Open Knowledge Format CLI and graph engine"
   homepage "https://github.com/aRustyDev/okf"
   # BEGIN OKF RELEASE
-  version "$RELEASE_VERSION"
+  url "https://github.com/aRustyDev/okf/releases/download/v$RELEASE_VERSION/okf-$RELEASE_VERSION.tar.gz"
+  sha256 "$SOURCE_SHA256"
   license all_of: ["MIT", "Apache-2.0"]
 
   on_macos do
     on_intel do
-      url "https://github.com/aRustyDev/okf/releases/download/v$RELEASE_VERSION/okf-$RELEASE_VERSION-macos-x86_64.tar.gz"
-      sha256 "$INTEL_SHA256"
+      resource "intel-binary" do
+        url "https://github.com/aRustyDev/okf/releases/download/v$RELEASE_VERSION/okf-$RELEASE_VERSION-macos-x86_64.tar.gz"
+        sha256 "$INTEL_SHA256"
+      end
     end
     on_arm do
-      url "https://github.com/aRustyDev/okf/releases/download/v$RELEASE_VERSION/okf-$RELEASE_VERSION.tar.gz"
-      sha256 "$SOURCE_SHA256"
       depends_on "cmake" => :build
       depends_on "rust" => :build
       depends_on "openssl@3"
@@ -49,8 +50,6 @@ class Okf < Formula
   end
 
   on_linux do
-    url "https://github.com/aRustyDev/okf/releases/download/v$RELEASE_VERSION/okf-$RELEASE_VERSION.tar.gz"
-    sha256 "$SOURCE_SHA256"
     depends_on "cmake" => :build
     depends_on "rust" => :build
     depends_on "openssl@3"
@@ -60,14 +59,18 @@ class Okf < Formula
   deny_network_access!
 
   def fetch
-    system "cargo", "fetch", *std_cargo_fetch_args unless OS.mac? && Hardware::CPU.intel?
+    return if OS.mac? && Hardware::CPU.intel?
+
+    system "cargo", "fetch", *std_cargo_fetch_args
   end
 
   def install
     if OS.mac? && Hardware::CPU.intel?
-      bin.install "bin/okf"
-      lib.install Dir["lib/*.dylib"]
-      pkgshare.install "licenses"
+      resource("intel-binary").stage do
+        bin.install "bin/okf"
+        lib.install Dir["lib/*.dylib"]
+        pkgshare.install "licenses"
+      end
     else
       ENV["LBUG_BUILD_FROM_SOURCE"] = "1"
       ENV["OPENSSL_ROOT_DIR"] = formula_opt_prefix("openssl@3")

@@ -110,6 +110,9 @@ else:
         self.assertIn("a" * 64, formula)
         self.assertIn("d" * 64, formula)
         self.assertIn("okf-1.2.3-macos-x86_64.tar.gz", formula)
+        self.assertIn('resource "intel-binary" do', formula)
+        self.assertIn('resource("intel-binary").stage do', formula)
+        self.assertNotIn('version "1.2.3"', formula)
         # A later release changes only the marked release block and preserves
         # tap-owned edits elsewhere in the formula.
         subprocess.run(["git", "switch", "--quiet", "main"], cwd=tap, check=True)
