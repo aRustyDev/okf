@@ -16,6 +16,9 @@ class BumpWorkspace(unittest.TestCase):
         self.root = pathlib.Path(self.temp.name)
         shutil.copy(REPO / 'Cargo.toml', self.root)
         shutil.copy(REPO / 'Cargo.lock', self.root)
+        self.old = tomllib.loads((self.root / 'Cargo.toml').read_text())['workspace']['package']['version']
+        major, minor, patch = map(int, self.old.split('.'))
+        self.new = f'{major}.{minor}.{patch + 1}'
         for manifest in (REPO / 'crates').glob('*/Cargo.toml'):
             dest = self.root / 'crates' / manifest.parent.name
             dest.mkdir(parents=True)
@@ -25,19 +28,19 @@ class BumpWorkspace(unittest.TestCase):
         return subprocess.run(['python3', str(SCRIPT), old, new], cwd=self.root, capture_output=True, text=True)
 
     def test_bumps_manifests_and_only_local_lock_entries(self):
-        result = self.run_bump('0.1.0', '0.1.1')
+        result = self.run_bump(self.old, self.new)
         self.assertEqual(result.returncode, 0, result.stderr)
         workspace = tomllib.loads((self.root / 'Cargo.toml').read_text())
-        self.assertEqual(workspace['workspace']['package']['version'], '0.1.1')
+        self.assertEqual(workspace['workspace']['package']['version'], self.new)
         packages = tomllib.loads((self.root / 'Cargo.lock').read_text())['package']
         for name in ('okf-format', 'okf-engine', 'okf-store', 'rust-okf'):
-            self.assertEqual([p['version'] for p in packages if p['name'] == name], ['0.1.1'])
+            self.assertEqual([p['version'] for p in packages if p['name'] == name], [self.new])
         for path in (self.root / 'crates').glob('*/Cargo.toml'):
             version = tomllib.loads(path.read_text())['package']['version']
-            self.assertIn(version, ('0.1.1', {'workspace': True}))
+            self.assertIn(version, (self.new, {'workspace': True}))
 
     def test_rejects_unexpected_version(self):
-        result = self.run_bump('0.2.0', '0.2.1')
+        result = self.run_bump('999999.0.0', '999999.0.1')
         self.assertNotEqual(result.returncode, 0)
 
 
