@@ -27,7 +27,9 @@ nonempty bottle artifact for each required platform before the release
 workflow adds its `pr-pull` label; the tap's existing publication workflow
 merges the formula and bottles. A successful test-bot job can still skip a
 formula when its dependencies have no compatible bottles, so that result
-alone does not satisfy the release gate.
+alone does not satisfy the release gate. The handoff also verifies the
+published formula's bottle block against all three uploaded release assets and
+their SHA-256 digests before it reports success.
 
 The repository variables and secrets `OKF_RELEASE_APP_ID` and
 `OKF_RELEASE_APP_PRIVATE_KEY` must identify an installed GitHub App with

@@ -5,13 +5,15 @@ set -euo pipefail
 [[ "$RELEASE_VERSION" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || { echo 'Invalid version' >&2; exit 1; }
 [[ "$(gh pr view "$TAP_PR_NUMBER" --repo aRustyDev/homebrew-tap --json headRefOid --jq .headRefOid)" == "$TAP_PR_HEAD" ]] || { echo 'Tap PR changed after verification' >&2; exit 1; }
 gh pr edit "$TAP_PR_NUMBER" --repo aRustyDev/homebrew-tap --add-label pr-pull
-temp=$(mktemp)
-trap 'rm -f "$temp"' EXIT
+temp=$(mktemp -d)
+trap 'rm -rf "$temp"' EXIT
 deadline=$((SECONDS + 3300))
 while (( SECONDS < deadline )); do
-  if gh api -H 'Accept: application/vnd.github.raw+json' repos/aRustyDev/homebrew-tap/contents/Formula/o/okf.rb > "$temp" 2>/dev/null && \
-     grep -Fq "/okf-$RELEASE_VERSION.tar.gz" "$temp" && grep -Fq "$SOURCE_SHA256" "$temp" && \
-     grep -Fq "/okf-$RELEASE_VERSION-macos-x86_64.tar.gz" "$temp" && grep -Fq "$INTEL_SHA256" "$temp"; then
+  if gh api -H 'Accept: application/vnd.github.raw+json' repos/aRustyDev/homebrew-tap/contents/Formula/o/okf.rb > "$temp/formula" 2>/dev/null && \
+     grep -Fq "/okf-$RELEASE_VERSION.tar.gz" "$temp/formula" && grep -Fq "$SOURCE_SHA256" "$temp/formula" && \
+     grep -Fq "/okf-$RELEASE_VERSION-macos-x86_64.tar.gz" "$temp/formula" && grep -Fq "$INTEL_SHA256" "$temp/formula" && \
+     gh api "repos/aRustyDev/homebrew-tap/releases/tags/okf-$RELEASE_VERSION" > "$temp/release.json" 2>/dev/null && \
+     python3 "$(dirname "$0")/verify-homebrew-bottles.py" "$temp/formula" "$temp/release.json" "$RELEASE_VERSION" 2>/dev/null; then
     echo "Homebrew tap published OKF $RELEASE_VERSION"
     exit 0
   fi

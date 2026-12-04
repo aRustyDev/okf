@@ -39,11 +39,18 @@ elif args[0] == "api":
     if "artifacts" in args[-1]:
         names = ["bottles_macos-15-intel", "bottles_macos-26", "bottles_ubuntu-24.04"]
         print(json.dumps({"artifacts": [{"name": n, "expired": False, "size_in_bytes": 1} for n in names if state != "missing_artifact" or n != names[0]]}))
+    elif "/releases/tags/" in args[-1]:
+        print(json.dumps({"assets": [{"name": f"okf-1.2.3.{p}.bottle.tar.gz", "size": 1, "state": "uploaded", "digest": "sha256:" + c * 64} for p, c in (("arm64_tahoe", "1"), ("sequoia", "2"), ("x86_64_linux", "3"))]}))
     else:
         print("https://github.com/aRustyDev/okf/releases/download/v1.2.3/okf-1.2.3.tar.gz")
         print("a" * 64)
         print("https://github.com/aRustyDev/okf/releases/download/v1.2.3/okf-1.2.3-macos-x86_64.tar.gz")
         print("d" * 64)
+        print('  bottle do')
+        print('    root_url "https://github.com/aRustyDev/homebrew-tap/releases/download/okf-1.2.3"')
+        for p, c in (("arm64_tahoe", "1"), ("sequoia", "2"), ("x86_64_linux", "3")):
+            print(f'    sha256 cellar: :any, {p}: "{c * 64}"')
+        print('  end')
 elif args[:2] == ["pr", "edit"]:
     open(os.environ["TEST_ROOT"] + "/labeled", "w").close()
 else:
