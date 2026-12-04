@@ -4,7 +4,7 @@ set -euo pipefail
 : "${OKF_BINARY:?}" "${OPENSSL_ROOT:?}" "${PACKAGE_DIR:?}" "${OKF_PACKAGE_ARCH:?}"
 [[ "$OKF_PACKAGE_ARCH" == arm64 || "$OKF_PACKAGE_ARCH" == x86_64 ]] || { echo 'Invalid macOS architecture' >&2; exit 1; }
 [[ "$(uname -m)" == "$OKF_PACKAGE_ARCH" ]] || { echo 'Packaging runner architecture mismatch' >&2; exit 1; }
-lipo -verify_arch "$OKF_PACKAGE_ARCH" "$OKF_BINARY"
+lipo "$OKF_BINARY" -verify_arch "$OKF_PACKAGE_ARCH"
 version=$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["workspace"]["package"]["version"])')
 [[ "$version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || { echo 'Invalid version' >&2; exit 1; }
 name="okf-$version-macos-$OKF_PACKAGE_ARCH"
