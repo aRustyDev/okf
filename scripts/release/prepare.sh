@@ -18,8 +18,19 @@ if [[ ! "$version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; th
   exit 1
 fi
 if git rev-parse --verify "refs/tags/v$version" >/dev/null 2>&1; then
-  echo "Stable tag v$version already exists" >&2
-  exit 1
+  if git diff --quiet "refs/tags/v$version" origin/main; then
+    echo "No changes since v$version; no candidate needed"
+    exit 0
+  fi
+  # release-plz deliberately skips releases when only non-package files change.
+  # A merged release-triggering PR still needs a candidate; use a patch bump.
+  previous=$version
+  version=$(python3 -c 'import sys; a,b,c=map(int,sys.argv[1].split(".")); print(f"{a}.{b}.{c+1}")' "$previous")
+  if git rev-parse --verify "refs/tags/v$version" >/dev/null 2>&1; then
+    echo "Stable tag v$version already exists" >&2
+    exit 1
+  fi
+  (cd "$saved/source" && python3 scripts/release/bump-workspace.py "$previous" "$version")
 fi
 
 branch="rc/v$version"

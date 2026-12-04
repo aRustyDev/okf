@@ -5,6 +5,8 @@ with `feat/`, `fix/`, `hotfix/`, or `security/` queues the release preparation
 workflow. It uses release-plz and git-cliff to update the workspace version and
 changelog, pushes `rc/vX.Y.Z`, opens its PR, and creates a prerelease tagged
 `vX.Y.Z-rc.N`. Later changes can update the candidate without force-pushing.
+When only files outside the Rust packages have changed, the workflow uses a
+patch version bump; a retry with no changes since the stable tag is a no-op.
 The workflow may also be dispatched manually from the Actions tab.
 
 The candidate PR must be created by the configured release GitHub App. After
