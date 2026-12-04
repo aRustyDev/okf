@@ -12,9 +12,12 @@ it is merged, the release workflow checks the candidate and merged trees,
 builds and tests every supported native target, creates the protected stable
 tag, and promotes the prerelease. It uploads a deterministic source archive
 for Homebrew, then opens or updates the formula PR in
-`aRustyDev/homebrew-tap`. The tap's existing test-bot jobs must pass before
-the release workflow adds its `pr-pull` label; the tap's existing publication
-workflow merges the formula and bottles.
+`aRustyDev/homebrew-tap`. The tap's test-bot jobs must pass and provide a
+nonempty bottle artifact for each required platform before the release
+workflow adds its `pr-pull` label; the tap's existing publication workflow
+merges the formula and bottles. A successful test-bot job can still skip a
+formula when its dependencies have no compatible bottles, so that result
+alone does not satisfy the release gate.
 
 The repository variables and secrets `OKF_RELEASE_APP_ID` and
 `OKF_RELEASE_APP_PRIVATE_KEY` must identify an installed GitHub App with
