@@ -1,5 +1,18 @@
 # Changelog
 
+## v0.1.1
+
+
+### Other changes
+- Fix Intel Homebrew linking and document installation (#2)
+
+* docs: add Homebrew installation instructions
+
+* fix: keep Intel OpenSSL libraries private
+
+* fix: migrate existing Homebrew Intel install block
+
+
 ## v0.1.0
 
 
@@ -54,5 +67,9 @@ Implement Rust OKF CLI and graph engine
 * fix: validate bottles when retrying publication
 
 * Automate release promotion and Homebrew handoff
+- Prepare v0.1.0
+- Merge pull request #3 from aRustyDev/rc/v0.1.0
+
+Release v0.1.0
 
 
