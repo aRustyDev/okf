@@ -1,0 +1,187 @@
+name: Verify merged release candidate
+
+on:
+  pull_request:
+    types: [closed]
+    branches: [main]
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: okf-release
+  cancel-in-progress: false
+  queue: max
+
+jobs:
+  verify:
+    if: >-
+      github.event.pull_request.merged == true &&
+      startsWith(github.event.pull_request.head.ref, 'rc/') &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.user.login == 'x-repo-auth[bot]'
+    runs-on: ubuntu-24.04
+    outputs:
+      commit: ${{ steps.verify.outputs.commit }}
+      version: ${{ steps.verify.outputs.version }}
+      candidate: ${{ steps.verify.outputs.candidate }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.event.pull_request.merge_commit_sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - id: verify
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_HEAD_REPOSITORY: ${{ github.event.pull_request.head.repo.full_name }}
+          PR_AUTHOR: ${{ github.event.pull_request.user.login }}
+          MERGE_SHA: ${{ github.event.pull_request.merge_commit_sha }}
+        run: bash scripts/release/verify.sh
+
+  release-targets:
+    needs: verify
+    uses: ./.github/workflows/release-targets.yml
+    with:
+      commit: ${{ needs.verify.outputs.commit }}
+
+  promote:
+    needs: [verify, release-targets]
+    runs-on: ubuntu-24.04
+    outputs:
+      sha256: ${{ steps.promote.outputs.sha256 }}
+      intel_sha256: ${{ steps.promote.outputs.intel_sha256 }}
+    steps:
+      - uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2
+        id: app
+        with:
+          app-id: ${{ vars.OKF_RELEASE_APP_ID }}
+          private-key: ${{ secrets.OKF_RELEASE_APP_PRIVATE_KEY }}
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ needs.verify.outputs.commit }}
+          fetch-depth: 0
+          token: ${{ steps.app.outputs.token }}
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: okf-macos-x86_64
+          path: ${{ runner.temp }}/okf-intel-package
+      - id: promote
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          RELEASE_VERSION: ${{ needs.verify.outputs.version }}
+          RELEASE_CANDIDATE: ${{ needs.verify.outputs.candidate }}
+          RELEASE_COMMIT: ${{ needs.verify.outputs.commit }}
+          INTEL_PACKAGE: ${{ runner.temp }}/okf-intel-package/okf-${{ needs.verify.outputs.version }}-macos-x86_64.tar.gz
+        run: |
+          sha256=$(bash scripts/release/promote.sh)
+          echo "sha256=$sha256" >> "$GITHUB_OUTPUT"
+          echo "intel_sha256=$(sha256sum "$INTEL_PACKAGE" | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
+
+  homebrew-pr:
+    needs: [verify, promote]
+    runs-on: macos-15
+    outputs:
+      current: ${{ steps.bootstrap.outputs.current }}
+      number: ${{ steps.bootstrap.outputs.number }}
+    steps:
+      - uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2
+        id: app
+        with:
+          app-id: ${{ vars.OKF_RELEASE_APP_ID }}
+          private-key: ${{ secrets.OKF_RELEASE_APP_PRIVATE_KEY }}
+          owner: aRustyDev
+          repositories: |
+            okf
+            homebrew-tap
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ needs.verify.outputs.commit }}
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: aRustyDev/homebrew-tap
+          path: tap
+          fetch-depth: 0
+          token: ${{ steps.app.outputs.token }}
+      - id: bootstrap
+        working-directory: tap
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          GH_REPO: aRustyDev/homebrew-tap
+          RELEASE_VERSION: ${{ needs.verify.outputs.version }}
+          SOURCE_SHA256: ${{ needs.promote.outputs.sha256 }}
+          INTEL_SHA256: ${{ needs.promote.outputs.intel_sha256 }}
+        run: bash ../scripts/release/bootstrap-homebrew.sh
+  homebrew-checks:
+    needs: [verify, promote, homebrew-pr]
+    if: needs.homebrew-pr.outputs.current != 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    outputs:
+      number: ${{ steps.wait.outputs.number }}
+      head: ${{ steps.wait.outputs.head }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ needs.verify.outputs.commit }}
+          persist-credentials: false
+      - id: wait
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_VERSION: ${{ needs.verify.outputs.version }}
+          SOURCE_SHA256: ${{ needs.promote.outputs.sha256 }}
+          INTEL_SHA256: ${{ needs.promote.outputs.intel_sha256 }}
+          TAP_PR_NUMBER: ${{ needs.homebrew-pr.outputs.number }}
+        run: bash scripts/release/wait-homebrew.sh
+
+  homebrew-publish:
+    needs: [verify, promote, homebrew-pr, homebrew-checks]
+    if: needs.homebrew-pr.outputs.current != 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2
+        id: app
+        with:
+          app-id: ${{ vars.OKF_RELEASE_APP_ID }}
+          private-key: ${{ secrets.OKF_RELEASE_APP_PRIVATE_KEY }}
+          owner: aRustyDev
+          repositories: homebrew-tap
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ needs.verify.outputs.commit }}
+          persist-credentials: false
+      - env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          RELEASE_VERSION: ${{ needs.verify.outputs.version }}
+          SOURCE_SHA256: ${{ needs.promote.outputs.sha256 }}
+          INTEL_SHA256: ${{ needs.promote.outputs.intel_sha256 }}
+          TAP_PR_NUMBER: ${{ needs.homebrew-checks.outputs.number }}
+          TAP_PR_HEAD: ${{ needs.homebrew-checks.outputs.head }}
+        run: bash scripts/release/publish-homebrew.sh
+
+  homebrew-install:
+    needs: [verify, promote, homebrew-pr, homebrew-publish]
+    if: >-
+      always() && needs.promote.result == 'success' &&
+      (needs.homebrew-publish.result == 'success' || needs.homebrew-pr.outputs.current == 'true')
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-15-intel, macos-26, ubuntu-24.04]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ needs.verify.outputs.commit }}
+          persist-credentials: false
+      - uses: Homebrew/actions/setup-homebrew@b5774e604ae5b43db5b6eb59a831cb604f1ce660
+      - name: Verify installation and upgrade
+        env:
+          RELEASE_VERSION: ${{ needs.verify.outputs.version }}
+        run: bash scripts/release/test-homebrew-install.sh

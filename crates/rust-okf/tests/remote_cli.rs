@@ -1,6 +1,6 @@
 use sha2::{Digest, Sha256};
 use std::io::{Read, Write};
-use std::net::TcpListener;
+use std::net::{TcpListener, TcpStream};
 use std::path::Path;
 use std::process::{Command, Output};
 use std::sync::{
@@ -46,6 +46,9 @@ impl Server {
                     }
                     Err(e) => panic!("accept: {e}"),
                 };
+                // Darwin inherits O_NONBLOCK from the listener; Linux does not.
+                // An early accept must wait for the client's request bytes.
+                socket.set_nonblocking(false).unwrap();
                 socket
                     .set_read_timeout(Some(Duration::from_secs(5)))
                     .unwrap();
@@ -130,6 +133,22 @@ impl Drop for Server {
         self.stop.store(true, Ordering::SeqCst);
         self.task.take().unwrap().join().unwrap();
     }
+}
+
+#[test]
+fn test_server_waits_for_a_delayed_request() {
+    let server = Server::start(true, usize::MAX, usize::MAX);
+    let address = server.url.strip_prefix("http://").unwrap();
+    let mut socket = TcpStream::connect(address).unwrap();
+    socket
+        .set_read_timeout(Some(Duration::from_secs(5)))
+        .unwrap();
+    thread::sleep(Duration::from_millis(50));
+    write!(socket, "GET /api/docstore/identity HTTP/1.1\r\nHost: {address}\r\nAuthorization: Bearer test-token\r\nConnection: close\r\n\r\n").unwrap();
+    let mut response = String::new();
+    socket.read_to_string(&mut response).unwrap();
+    assert!(response.starts_with("HTTP/1.1 200 OK\r\n"), "{response}");
+    assert!(response.contains("\"identity\":\"owner\""), "{response}");
 }
 
 fn setup(root: &Path) {

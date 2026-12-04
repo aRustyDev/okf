@@ -194,12 +194,14 @@ fn request(method: &str, url: &str, token: &str, body: Option<&[u8]>, max: u64) 
     let status = std::str::from_utf8(&status).unwrap_or("");
     if !exit.success() || !matches!(status, "200" | "201" | "204") {
         return Err(io::Error::other(format!(
-            "OpenLore request failed (HTTP {})",
+            "OpenLore request failed (HTTP {}, curl exit {})",
             if status.is_empty() {
                 "unavailable"
             } else {
                 status
-            }
+            },
+            exit.code()
+                .map_or_else(|| "signal".to_owned(), |code| code.to_string())
         ))
         .into());
     }
