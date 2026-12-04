@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.1.2
+
+
+### Fixes
+- Verify Homebrew upgrades on preconfigured runners (#5)
+
+
 ## v0.1.1
 
 
@@ -11,6 +18,10 @@
 * fix: keep Intel OpenSSL libraries private
 
 * fix: migrate existing Homebrew Intel install block
+- Prepare v0.1.1
+- Merge pull request #4 from aRustyDev/rc/v0.1.1
+
+Release v0.1.1
 
 
 ## v0.1.0
