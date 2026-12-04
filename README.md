@@ -3,6 +3,16 @@
 A Rust workspace for Open Knowledge Format tools and OpenLore interoperability.
 The workspace is under active development.
 
+Install or upgrade OKF using Homebrew:
+
+```sh
+brew install arustydev/tap/okf
+brew upgrade okf
+okf version
+```
+
+To run the workspace from source:
+
 ```sh
 cargo run -p rust-okf -- init ./bundle
 cargo run -p rust-okf -- init ./catalog --layout catalog
