@@ -90,8 +90,8 @@ class Okf < Formula
   def install
     if OS.mac? && Hardware::CPU.intel?
       resource("intel-binary").stage do
-        bin.install "bin/okf"
-        lib.install Dir["lib/*.dylib"]
+        libexec.install "bin", "lib"
+        bin.install_symlink libexec/"bin/okf"
         pkgshare.install "licenses"
       end
     else
@@ -122,7 +122,14 @@ old_start, old_end = old_text.index(start), old_text.index(end)
 new_start, new_end = new_text.index(start), new_text.index(end)
 if old_start >= old_end or new_start >= new_end:
     sys.exit("Invalid OKF release marker order")
-target.write_text(old_text[:old_start] + new_text[new_start:new_end + len(end)] + old_text[old_end + len(end):])
+updated = old_text[:old_start] + new_text[new_start:new_end + len(end)] + old_text[old_end + len(end):]
+legacy = '        bin.install "bin/okf"\n        lib.install Dir["lib/*.dylib"]\n'
+private = '        libexec.install "bin", "lib"\n        bin.install_symlink libexec/"bin/okf"\n'
+if updated.count(legacy) == 1:
+    updated = updated.replace(legacy, private, 1)
+elif updated.count(private) != 1:
+    sys.exit('Existing OKF Intel install block requires manual migration')
+target.write_text(updated)
 PY
 else
   cp "$generated" "$temporary"

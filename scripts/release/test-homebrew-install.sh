@@ -16,11 +16,20 @@ done < <(git -C "$tap" log --format=%H -- Formula/o/okf.rb)
 
 if [[ -n "$previous" ]]; then
   git -C "$tap" switch --detach "$previous"
+  # The first release placed private Intel OpenSSL libraries in the shared
+  # link directory. Temporarily unlink OpenSSL to exercise migration from it.
+  restore_openssl=false
+  if [[ "$(uname -s)" == Darwin && "$(uname -m)" == x86_64 && "$version" == 0.1.0 ]] && \
+     [[ -L "$(brew --prefix)/opt/openssl@3" ]]; then
+    brew unlink openssl@3
+    restore_openssl=true
+  fi
   HOMEBREW_NO_AUTO_UPDATE=1 brew install arustydev/tap/okf
   okf version
   git -C "$tap" switch main
   brew update
   brew upgrade okf
+  if [[ "$restore_openssl" == true ]]; then brew link openssl@3; fi
   [[ "$(okf version)" == "okf $RELEASE_VERSION (OKF 0.3)" ]]
   brew uninstall okf
 else

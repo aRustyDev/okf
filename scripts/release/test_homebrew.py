@@ -127,6 +127,10 @@ else:
         self.assertIn('resource "intel-binary" do', formula)
         self.assertIn('resource("intel-binary").stage do', formula)
         self.assertNotIn('version "1.2.3"', formula)
+        formula = formula.replace(
+            '        libexec.install "bin", "lib"\n        bin.install_symlink libexec/"bin/okf"\n',
+            '        bin.install "bin/okf"\n        lib.install Dir["lib/*.dylib"]\n',
+        )
         # A later release changes only the marked release block and preserves
         # tap-owned edits elsewhere in the formula.
         subprocess.run(["git", "switch", "--quiet", "main"], cwd=tap, check=True)
@@ -162,6 +166,8 @@ else:
         self.assertIn("okf-1.2.4-macos-x86_64.tar.gz", updated)
         self.assertIn("b" * 64, updated)
         self.assertIn("c" * 64, updated)
+        self.assertIn('libexec.install "bin", "lib"', updated)
+        self.assertNotIn('lib.install Dir["lib/*.dylib"]', updated)
         subprocess.run(["git", "switch", "--quiet", "main"], cwd=tap, check=True)
         (tap / "Formula/o/okf.rb").write_text("class Okf < Formula\nend\n")
         subprocess.run(["git", "add", "Formula/o/okf.rb"], cwd=tap, check=True)
