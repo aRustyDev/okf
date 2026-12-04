@@ -90,8 +90,8 @@ class Okf < Formula
   def install
     if OS.mac? && Hardware::CPU.intel?
       resource("intel-binary").stage do
-        bin.install "bin/okf"
-        lib.install Dir["lib/*.dylib"]
+        libexec.install "bin", "lib"
+        bin.install_symlink libexec/"bin/okf"
         pkgshare.install "licenses"
       end
     else
