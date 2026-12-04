@@ -1,0 +1,31 @@
+name: Homebrew installation smoke test
+
+on:
+  pull_request:
+    paths:
+      - scripts/release/test-homebrew-install.sh
+      - .github/workflows/homebrew-smoke.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  install:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-15-intel, macos-26, ubuntu-24.04]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: Homebrew/actions/setup-homebrew@b5774e604ae5b43db5b6eb59a831cb604f1ce660
+      - name: Verify latest tap version
+        run: |
+          brew tap arustydev/tap
+          brew trust --formula arustydev/tap/okf
+          version=$(brew info --json=v2 arustydev/tap/okf | python3 -c 'import json,sys; print(json.load(sys.stdin)["formulae"][0]["versions"]["stable"])')
+          RELEASE_VERSION="$version" bash scripts/release/test-homebrew-install.sh

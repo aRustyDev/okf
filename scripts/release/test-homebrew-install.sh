@@ -29,9 +29,9 @@ if [[ -n "$previous" ]]; then
   git -C "$tap" switch main
   brew update
   brew upgrade okf
-  if [[ "$restore_openssl" == true ]]; then brew link openssl@3; fi
+  if [[ "$restore_openssl" == true ]]; then brew link --overwrite openssl@3; fi
   [[ "$(okf version)" == "okf $RELEASE_VERSION (OKF 0.3)" ]]
-  brew uninstall okf
+  brew uninstall --force okf
 else
   echo 'No previous tap release exists; upgrade test starts with the next release.'
 fi
