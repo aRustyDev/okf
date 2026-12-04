@@ -128,6 +128,17 @@ else:
         self.assertIn("okf-1.2.4-macos-x86_64.tar.gz", updated)
         self.assertIn("b" * 64, updated)
         self.assertIn("c" * 64, updated)
+        subprocess.run(["git", "switch", "--quiet", "main"], cwd=tap, check=True)
+        (tap / "Formula/o/okf.rb").write_text("class Okf < Formula\nend\n")
+        subprocess.run(["git", "add", "Formula/o/okf.rb"], cwd=tap, check=True)
+        subprocess.run(["git", "-c", "user.name=Test", "-c", "user.email=test@example.com",
+                        "-c", "commit.gpgsign=false", "commit", "--quiet", "-m", "unmanaged"], cwd=tap, check=True)
+        subprocess.run(["git", "push", "--quiet", "origin", "main"], cwd=tap, check=True)
+        self.env.update(RELEASE_VERSION="1.2.5")
+        result = subprocess.run(["bash", str(SCRIPTS / "bootstrap-homebrew.sh")],
+                                cwd=tap, env=self.env, text=True, capture_output=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("does not have unique release markers", result.stderr)
 
 
 if __name__ == "__main__":
