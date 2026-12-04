@@ -34,10 +34,14 @@ elif args[:2] == ["pr", "view"]:
 elif args[:2] == ["pr", "checks"]:
     if "--json" in args:
         checks = ["test-bot-macos (macos-15-intel)", "test-bot-macos (macos-26)", "test-bot-linux"]
-        print(json.dumps([{"name": n, "bucket": "fail" if state == "failed" and n == checks[-1] else "pass"} for n in checks]))
+        print(json.dumps([{"name": n, "bucket": "fail" if state == "failed" and n == checks[-1] else "pass", "link": "https://github.com/aRustyDev/homebrew-tap/actions/runs/42/job/1"} for n in checks]))
 elif args[0] == "api":
-    print("https://github.com/aRustyDev/okf/releases/download/v1.2.3/okf-1.2.3.tar.gz")
-    print("a" * 64)
+    if "artifacts" in args[-1]:
+        names = ["bottles_macos-15-intel", "bottles_macos-26", "bottles_ubuntu-24.04"]
+        print(json.dumps({"artifacts": [{"name": n, "expired": False, "size_in_bytes": 1} for n in names if state != "missing_artifact" or n != names[0]]}))
+    else:
+        print("https://github.com/aRustyDev/okf/releases/download/v1.2.3/okf-1.2.3.tar.gz")
+        print("a" * 64)
 elif args[:2] == ["pr", "edit"]:
     open(os.environ["TEST_ROOT"] + "/labeled", "w").close()
 else:
@@ -69,6 +73,12 @@ else:
         result = self.run_script("wait-homebrew.sh")
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("did not all pass", result.stderr)
+
+    def test_green_job_without_bottle_is_not_accepted(self):
+        self.env["TEST_SCENARIO"] = "missing_artifact"
+        result = self.run_script("wait-homebrew.sh")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Required bottle artifact", result.stderr)
 
     def test_changed_pr_is_not_labeled(self):
         self.env.update(TEST_SCENARIO="changed", TAP_PR_NUMBER="12", TAP_PR_HEAD="b" * 40)
