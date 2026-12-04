@@ -41,6 +41,22 @@ jobs:
           echo "OKF_TEST_MODEL_DIR=$RUNNER_TEMP/okf-model" >> "$GITHUB_ENV"
       - name: Run workspace tests with native search
         run: cargo +1.94.0 test --workspace --locked -- --test-threads=1
+      - name: Package the tested Intel macOS binary
+        if: matrix.runner == 'macos-15-intel'
+        env:
+          OKF_BINARY: ${{ github.workspace }}/target/release/okf
+          PACKAGE_DIR: ${{ runner.temp }}/okf-intel-package
+          OKF_PACKAGE_ARCH: x86_64
+        run: |
+          OPENSSL_ROOT="$(brew --prefix openssl@3)"
+          export OPENSSL_ROOT
+          bash scripts/release/package-macos.sh
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: matrix.runner == 'macos-15-intel'
+        with:
+          name: okf-macos-x86_64
+          path: ${{ runner.temp }}/okf-intel-package/*.tar.gz
+          if-no-files-found: error
 
   debian-12:
     strategy:

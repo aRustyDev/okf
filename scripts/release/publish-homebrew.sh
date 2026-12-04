@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
-: "${TAP_PR_NUMBER:?}" "${TAP_PR_HEAD:?}" "${RELEASE_VERSION:?}" "${SOURCE_SHA256:?}"
-[[ "$TAP_PR_NUMBER" =~ ^[1-9][0-9]*$ && "$TAP_PR_HEAD" =~ ^[0-9a-f]{40}$ && "$SOURCE_SHA256" =~ ^[0-9a-f]{64}$ ]] || { echo 'Invalid tap PR details' >&2; exit 1; }
+: "${TAP_PR_NUMBER:?}" "${TAP_PR_HEAD:?}" "${RELEASE_VERSION:?}" "${SOURCE_SHA256:?}" "${INTEL_SHA256:?}"
+[[ "$TAP_PR_NUMBER" =~ ^[1-9][0-9]*$ && "$TAP_PR_HEAD" =~ ^[0-9a-f]{40}$ && "$SOURCE_SHA256" =~ ^[0-9a-f]{64}$ && "$INTEL_SHA256" =~ ^[0-9a-f]{64}$ ]] || { echo 'Invalid tap PR details' >&2; exit 1; }
 [[ "$RELEASE_VERSION" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || { echo 'Invalid version' >&2; exit 1; }
 [[ "$(gh pr view "$TAP_PR_NUMBER" --repo aRustyDev/homebrew-tap --json headRefOid --jq .headRefOid)" == "$TAP_PR_HEAD" ]] || { echo 'Tap PR changed after verification' >&2; exit 1; }
 gh pr edit "$TAP_PR_NUMBER" --repo aRustyDev/homebrew-tap --add-label pr-pull
@@ -10,7 +10,8 @@ trap 'rm -f "$temp"' EXIT
 deadline=$((SECONDS + 3300))
 while (( SECONDS < deadline )); do
   if gh api -H 'Accept: application/vnd.github.raw+json' repos/aRustyDev/homebrew-tap/contents/Formula/o/okf.rb > "$temp" 2>/dev/null && \
-     grep -Fq "/okf-$RELEASE_VERSION.tar.gz" "$temp" && grep -Fq "$SOURCE_SHA256" "$temp"; then
+     grep -Fq "/okf-$RELEASE_VERSION.tar.gz" "$temp" && grep -Fq "$SOURCE_SHA256" "$temp" && \
+     grep -Fq "/okf-$RELEASE_VERSION-macos-x86_64.tar.gz" "$temp" && grep -Fq "$INTEL_SHA256" "$temp"; then
     echo "Homebrew tap published OKF $RELEASE_VERSION"
     exit 0
   fi

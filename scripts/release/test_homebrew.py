@@ -42,6 +42,8 @@ elif args[0] == "api":
     else:
         print("https://github.com/aRustyDev/okf/releases/download/v1.2.3/okf-1.2.3.tar.gz")
         print("a" * 64)
+        print("https://github.com/aRustyDev/okf/releases/download/v1.2.3/okf-1.2.3-macos-x86_64.tar.gz")
+        print("d" * 64)
 elif args[:2] == ["pr", "edit"]:
     open(os.environ["TEST_ROOT"] + "/labeled", "w").close()
 else:
@@ -50,7 +52,7 @@ else:
         gh.chmod(0o755)
         self.env = {**os.environ, "PATH": f"{tools}:{os.environ['PATH']}",
                     "TEST_ROOT": str(self.root), "TEST_SCENARIO": "ok",
-                    "RELEASE_VERSION": "1.2.3", "SOURCE_SHA256": "a" * 64,
+                    "RELEASE_VERSION": "1.2.3", "SOURCE_SHA256": "a" * 64, "INTEL_SHA256": "d" * 64,
                     "GITHUB_OUTPUT": str(self.root / "output")}
 
     def run_script(self, name):
@@ -106,6 +108,26 @@ else:
         self.assertIn('formula_opt_prefix("openssl@3")', formula)
         self.assertIn('assert_path_exists testpath/"bundle/index.md"', formula)
         self.assertIn("a" * 64, formula)
+        self.assertIn("d" * 64, formula)
+        self.assertIn("okf-1.2.3-macos-x86_64.tar.gz", formula)
+        # A later release changes only the marked release block and preserves
+        # tap-owned edits elsewhere in the formula.
+        subprocess.run(["git", "switch", "--quiet", "main"], cwd=tap, check=True)
+        (tap / "Formula/o").mkdir(parents=True, exist_ok=True)
+        (tap / "Formula/o/okf.rb").write_text(formula + "# tap-owned note\n")
+        subprocess.run(["git", "add", "Formula/o/okf.rb"], cwd=tap, check=True)
+        subprocess.run(["git", "-c", "user.name=Test", "-c", "user.email=test@example.com",
+                        "-c", "commit.gpgsign=false", "commit", "--quiet", "-m", "publish"], cwd=tap, check=True)
+        subprocess.run(["git", "push", "--quiet", "origin", "main"], cwd=tap, check=True)
+        self.env.update(RELEASE_VERSION="1.2.4", SOURCE_SHA256="b" * 64, INTEL_SHA256="c" * 64)
+        result = subprocess.run(["bash", str(SCRIPTS / "bootstrap-homebrew.sh")],
+                                cwd=tap, env=self.env, text=True, capture_output=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        updated = (tap / "Formula/o/okf.rb").read_text()
+        self.assertIn("# tap-owned note", updated)
+        self.assertIn("okf-1.2.4-macos-x86_64.tar.gz", updated)
+        self.assertIn("b" * 64, updated)
+        self.assertIn("c" * 64, updated)
 
 
 if __name__ == "__main__":

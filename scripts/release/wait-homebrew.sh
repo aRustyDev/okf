@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
-: "${RELEASE_VERSION:?}" "${SOURCE_SHA256:?}" "${GITHUB_OUTPUT:?}"
-if [[ ! "$RELEASE_VERSION" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || [[ ! "$SOURCE_SHA256" =~ ^[0-9a-f]{64}$ ]]; then
+: "${RELEASE_VERSION:?}" "${SOURCE_SHA256:?}" "${INTEL_SHA256:?}" "${GITHUB_OUTPUT:?}"
+if [[ ! "$RELEASE_VERSION" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || [[ ! "$SOURCE_SHA256" =~ ^[0-9a-f]{64}$ ]] || [[ ! "$INTEL_SHA256" =~ ^[0-9a-f]{64}$ ]]; then
   echo 'Invalid version or checksum' >&2
   exit 1
 fi
@@ -15,6 +15,8 @@ head=$(gh pr view "$number" --repo aRustyDev/homebrew-tap --json headRefOid --jq
 gh api -H 'Accept: application/vnd.github.raw+json' "repos/aRustyDev/homebrew-tap/contents/Formula/o/okf.rb?ref=$head" > "$temp/formula"
 grep -Fq "/okf-$RELEASE_VERSION.tar.gz" "$temp/formula"
 grep -Fq "$SOURCE_SHA256" "$temp/formula"
+grep -Fq "/okf-$RELEASE_VERSION-macos-x86_64.tar.gz" "$temp/formula"
+grep -Fq "$INTEL_SHA256" "$temp/formula"
 
 # Allow time for the tap's test-bot jobs to appear, then wait for them all.
 deadline=$((SECONDS + 7200))

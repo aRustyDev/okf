@@ -1,54 +1,78 @@
 #!/usr/bin/env bash
 set -euo pipefail
-: "${RELEASE_VERSION:?}" "${SOURCE_SHA256:?}" "${GITHUB_OUTPUT:?}"
-if [[ ! "$RELEASE_VERSION" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || [[ ! "$SOURCE_SHA256" =~ ^[0-9a-f]{64}$ ]]; then
+: "${RELEASE_VERSION:?}" "${SOURCE_SHA256:?}" "${INTEL_SHA256:?}" "${GITHUB_OUTPUT:?}"
+if [[ ! "$RELEASE_VERSION" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || [[ ! "$SOURCE_SHA256" =~ ^[0-9a-f]{64}$ ]] || [[ ! "$INTEL_SHA256" =~ ^[0-9a-f]{64}$ ]]; then
   echo 'Invalid release version or source checksum' >&2
   exit 1
 fi
 git fetch origin main
 git switch --detach origin/main
 formula=Formula/o/okf.rb
+existing=false
 if [[ -e "$formula" ]]; then
+  existing=true
   echo 'existing=true' >> "$GITHUB_OUTPUT"
-  if grep -Fq "/okf-$RELEASE_VERSION.tar.gz" "$formula" && grep -Fq "$SOURCE_SHA256" "$formula"; then
+  if grep -Fq "/okf-$RELEASE_VERSION.tar.gz" "$formula" && grep -Fq "$SOURCE_SHA256" "$formula" && \
+     grep -Fq "/okf-$RELEASE_VERSION-macos-x86_64.tar.gz" "$formula" && grep -Fq "$INTEL_SHA256" "$formula"; then
     echo 'current=true' >> "$GITHUB_OUTPUT"
-  else
-    echo 'current=false' >> "$GITHUB_OUTPUT"
-    # A failed publication can be retried without asking the bump action to
-    # create a second PR. The wait step checks the exact formula and checksum.
-    pending=$(gh pr list --state open --limit 100 --json title,author,headRepositoryOwner,files | \
-      python3 -c 'import json,sys; v=sys.argv[1]; matches=[p for p in json.load(sys.stdin) if v in p["title"] and p["author"]["login"]=="app/x-repo-auth" and p["headRepositoryOwner"]["login"].lower()=="arustydev" and [f["path"] for f in p["files"]]==["Formula/o/okf.rb"]]; print("true" if len(matches)==1 else "false")' "$RELEASE_VERSION")
-    echo "pending=$pending" >> "$GITHUB_OUTPUT"
+    exit 0
   fi
-  exit 0
+else
+  echo 'existing=false' >> "$GITHUB_OUTPUT"
 fi
-echo 'existing=false' >> "$GITHUB_OUTPUT"
 echo 'current=false' >> "$GITHUB_OUTPUT"
 branch="okf/v$RELEASE_VERSION"
-temporary=$(mktemp)
-trap 'rm -f "$temporary"' EXIT
-cat > "$temporary" <<EOF
+temp=$(mktemp -d)
+trap 'rm -rf "$temp"' EXIT
+generated="$temp/generated.rb"
+temporary="$temp/formula.rb"
+cat > "$generated" <<EOF
 class Okf < Formula
   desc "Open Knowledge Format CLI and graph engine"
   homepage "https://github.com/aRustyDev/okf"
-  url "https://github.com/aRustyDev/okf/releases/download/v$RELEASE_VERSION/okf-$RELEASE_VERSION.tar.gz"
-  sha256 "$SOURCE_SHA256"
-  license "MIT"
+  # BEGIN OKF RELEASE
+  version "$RELEASE_VERSION"
+  license all_of: ["MIT", "Apache-2.0"]
 
-  depends_on "cmake" => :build
-  depends_on "rust" => :build
-  depends_on "openssl@3"
+  on_macos do
+    on_intel do
+      url "https://github.com/aRustyDev/okf/releases/download/v$RELEASE_VERSION/okf-$RELEASE_VERSION-macos-x86_64.tar.gz"
+      sha256 "$INTEL_SHA256"
+    end
+    on_arm do
+      url "https://github.com/aRustyDev/okf/releases/download/v$RELEASE_VERSION/okf-$RELEASE_VERSION.tar.gz"
+      sha256 "$SOURCE_SHA256"
+      depends_on "cmake" => :build
+      depends_on "rust" => :build
+      depends_on "openssl@3"
+    end
+  end
+
+  on_linux do
+    url "https://github.com/aRustyDev/okf/releases/download/v$RELEASE_VERSION/okf-$RELEASE_VERSION.tar.gz"
+    sha256 "$SOURCE_SHA256"
+    depends_on "cmake" => :build
+    depends_on "rust" => :build
+    depends_on "openssl@3"
+  end
+  # END OKF RELEASE
 
   deny_network_access!
 
   def fetch
-    system "cargo", "fetch", *std_cargo_fetch_args
+    system "cargo", "fetch", *std_cargo_fetch_args unless OS.mac? && Hardware::CPU.intel?
   end
 
   def install
-    ENV["LBUG_BUILD_FROM_SOURCE"] = "1"
-    ENV["OPENSSL_ROOT_DIR"] = formula_opt_prefix("openssl@3")
-    system "cargo", "install", *std_cargo_args(path: "crates/rust-okf")
+    if OS.mac? && Hardware::CPU.intel?
+      bin.install "bin/okf"
+      lib.install Dir["lib/*.dylib"]
+      pkgshare.install "licenses"
+    else
+      ENV["LBUG_BUILD_FROM_SOURCE"] = "1"
+      ENV["OPENSSL_ROOT_DIR"] = formula_opt_prefix("openssl@3")
+      system "cargo", "install", *std_cargo_args(path: "crates/rust-okf")
+    end
   end
 
   test do
@@ -58,6 +82,25 @@ class Okf < Formula
   end
 end
 EOF
+if [[ "$existing" == true ]]; then
+  # Replace only the managed version, URLs, checksums and dependency blocks.
+  # Preserve other tap edits and stop if the existing formula is unmanaged.
+  python3 - "$formula" "$generated" "$temporary" <<'PY'
+import pathlib, sys
+old, new, target = map(pathlib.Path, sys.argv[1:])
+old_text, new_text = old.read_text(), new.read_text()
+start, end = "  # BEGIN OKF RELEASE\n", "  # END OKF RELEASE\n"
+if any(text.count(start) != 1 or text.count(end) != 1 for text in (old_text, new_text)):
+    sys.exit("Existing OKF formula does not have unique release markers")
+old_start, old_end = old_text.index(start), old_text.index(end)
+new_start, new_end = new_text.index(start), new_text.index(end)
+if old_start >= old_end or new_start >= new_end:
+    sys.exit("Invalid OKF release marker order")
+target.write_text(old_text[:old_start] + new_text[new_start:new_end + len(end)] + old_text[old_end + len(end):])
+PY
+else
+  cp "$generated" "$temporary"
+fi
 if git ls-remote --exit-code --heads origin "$branch" >/dev/null; then
   git fetch origin "+refs/heads/$branch:refs/remotes/origin/$branch"
   git switch --detach "refs/remotes/origin/$branch"
@@ -70,7 +113,7 @@ else
   git push origin "HEAD:refs/heads/$branch"
 fi
 if ! gh pr view "$branch" --json state --jq '.state == "OPEN"' 2>/dev/null | grep -qx true; then
-  gh pr create --base main --head "$branch" --title "okf: add $RELEASE_VERSION" --body "Add the OKF $RELEASE_VERSION release."
+  gh pr create --base main --head "$branch" --title "okf: update $RELEASE_VERSION" --body "Update the OKF formula for $RELEASE_VERSION."
 fi
 number=$(gh pr view "$branch" --json number --jq .number)
 [[ "$number" =~ ^[1-9][0-9]*$ ]] || { echo 'Invalid tap PR number' >&2; exit 1; }

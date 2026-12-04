@@ -7,6 +7,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
   group: okf-release
@@ -52,6 +53,7 @@ jobs:
     runs-on: ubuntu-24.04
     outputs:
       sha256: ${{ steps.promote.outputs.sha256 }}
+      intel_sha256: ${{ steps.promote.outputs.intel_sha256 }}
     steps:
       - uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2
         id: app
@@ -63,13 +65,20 @@ jobs:
           ref: ${{ needs.verify.outputs.commit }}
           fetch-depth: 0
           token: ${{ steps.app.outputs.token }}
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: okf-macos-x86_64
+          path: ${{ runner.temp }}/okf-intel-package
       - id: promote
         env:
           GH_TOKEN: ${{ steps.app.outputs.token }}
           RELEASE_VERSION: ${{ needs.verify.outputs.version }}
           RELEASE_CANDIDATE: ${{ needs.verify.outputs.candidate }}
           RELEASE_COMMIT: ${{ needs.verify.outputs.commit }}
-        run: echo "sha256=$(bash scripts/release/promote.sh)" >> "$GITHUB_OUTPUT"
+          INTEL_PACKAGE: ${{ runner.temp }}/okf-intel-package/okf-${{ needs.verify.outputs.version }}-macos-x86_64.tar.gz
+        run: |
+          echo "sha256=$(bash scripts/release/promote.sh)" >> "$GITHUB_OUTPUT"
+          echo "intel_sha256=$(sha256sum "$INTEL_PACKAGE" | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
 
   homebrew-pr:
     needs: [verify, promote]
@@ -103,19 +112,8 @@ jobs:
           GH_REPO: aRustyDev/homebrew-tap
           RELEASE_VERSION: ${{ needs.verify.outputs.version }}
           SOURCE_SHA256: ${{ needs.promote.outputs.sha256 }}
+          INTEL_SHA256: ${{ needs.promote.outputs.intel_sha256 }}
         run: bash ../scripts/release/bootstrap-homebrew.sh
-      - uses: dawidd6/action-homebrew-bump-formula@1446dca236b0440c6f02723a3f14f13be2c04ab0 # v7
-        if: steps.bootstrap.outputs.existing == 'true' && steps.bootstrap.outputs.current != 'true' && steps.bootstrap.outputs.pending != 'true'
-        with:
-          token: ${{ steps.app.outputs.token }}
-          tap: aRustyDev/tap
-          formula: okf
-          tag: v${{ needs.verify.outputs.version }}
-          revision: ${{ needs.verify.outputs.commit }}
-          no_fork: true
-          user_name: x-repo-auth[bot]
-          user_email: 2608951+x-repo-auth[bot]@users.noreply.github.com
-
   homebrew-checks:
     needs: [verify, promote, homebrew-pr]
     if: needs.homebrew-pr.outputs.current != 'true'
@@ -134,6 +132,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           RELEASE_VERSION: ${{ needs.verify.outputs.version }}
           SOURCE_SHA256: ${{ needs.promote.outputs.sha256 }}
+          INTEL_SHA256: ${{ needs.promote.outputs.intel_sha256 }}
         run: bash scripts/release/wait-homebrew.sh
 
   homebrew-publish:
@@ -157,6 +156,7 @@ jobs:
           GH_TOKEN: ${{ steps.app.outputs.token }}
           RELEASE_VERSION: ${{ needs.verify.outputs.version }}
           SOURCE_SHA256: ${{ needs.promote.outputs.sha256 }}
+          INTEL_SHA256: ${{ needs.promote.outputs.intel_sha256 }}
           TAP_PR_NUMBER: ${{ needs.homebrew-checks.outputs.number }}
           TAP_PR_HEAD: ${{ needs.homebrew-checks.outputs.head }}
         run: bash scripts/release/publish-homebrew.sh

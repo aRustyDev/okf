@@ -30,15 +30,18 @@ class PromoteRelease(unittest.TestCase):
 set -eu
 case "$1 $2" in
   'release view') [[ "$3" == "v1.2.3-rc.1" || -f "$TEST_STATE/promoted" ]] ;;
-  'release upload') cp "$4" "$TEST_STATE/asset" ;;
-  'release download') [[ -f "$TEST_STATE/asset" ]] || exit 1; mkdir -p "$7"; cp "$TEST_STATE/asset" "$7/okf-1.2.3.tar.gz" ;;
+  'release upload') cp "$4" "$TEST_STATE/$(basename "$4")" ;;
+  'release download') [[ -f "$TEST_STATE/$5" ]] || exit 1; mkdir -p "$7"; cp "$TEST_STATE/$5" "$7/$5" ;;
   'api --method') touch "$TEST_STATE/promoted" ;;
   'api repos/example/okf/releases/tags/v1.2.3-rc.1') echo 42 ;;
   *) exit 1 ;;
 esac
 ''')
         gh.chmod(0o755)
-        self.env = {**os.environ, "PATH": f"{tools}:{os.environ['PATH']}", "TEST_STATE": str(self.root), "RELEASE_VERSION": "1.2.3", "RELEASE_CANDIDATE": "v1.2.3-rc.1", "RELEASE_COMMIT": self.head, "GITHUB_REPOSITORY": "example/okf"}
+        (self.root / "package").mkdir()
+        intel = self.root / "package" / "okf-1.2.3-macos-x86_64.tar.gz"
+        intel.write_bytes(b"tested Intel package")
+        self.env = {**os.environ, "PATH": f"{tools}:{os.environ['PATH']}", "TEST_STATE": str(self.root), "RELEASE_VERSION": "1.2.3", "RELEASE_CANDIDATE": "v1.2.3-rc.1", "RELEASE_COMMIT": self.head, "GITHUB_REPOSITORY": "example/okf", "INTEL_PACKAGE": str(intel)}
 
     def run_git(self, directory, *args):
         return subprocess.run(["git", *args], cwd=directory, check=True, text=True, capture_output=True)
@@ -60,10 +63,24 @@ esac
     def test_rejects_existing_asset_conflict(self):
         first = self.promote()
         self.assertEqual(first.returncode, 0, first.stderr)
-        (self.root / "asset").write_bytes(b"different")
+        (self.root / "okf-1.2.3.tar.gz").write_bytes(b"different")
         result = self.promote()
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("conflicts", result.stderr)
+
+    def test_rejects_conflicting_intel_package(self):
+        first = self.promote()
+        self.assertEqual(first.returncode, 0, first.stderr)
+        (self.root / "okf-1.2.3-macos-x86_64.tar.gz").write_bytes(b"different")
+        result = self.promote()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("conflicts", result.stderr)
+
+    def test_requires_intel_package_before_tagging(self):
+        pathlib.Path(self.env["INTEL_PACKAGE"]).unlink()
+        result = self.promote()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertNotEqual(self.git("tag", "--list", "v1.2.3").stdout.strip(), "v1.2.3")
 
 
 if __name__ == "__main__":
